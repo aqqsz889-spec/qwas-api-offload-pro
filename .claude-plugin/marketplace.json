@@ -1,0 +1,13 @@
+{
+  "name": "qwas-api-offload-pro",
+  "owner": {
+    "name": "aqqsz889-spec"
+  },
+  "plugins": [
+    {
+      "name": "qwas-api-offload-pro",
+      "source": "./",
+      "description": "Full version of qwas-api-offload: Claude API offloading with difficulty-based model routing, for Claude Code, claude.ai chat and mobile."
+    }
+  ]
+}
