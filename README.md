@@ -4,6 +4,14 @@
 
 ## English
 
+## Quick setup: copy, paste, done
+
+After adding the plugin, start a new conversation and paste this prompt. Claude does the whole setup itself:
+
+```text
+Please set up the qwas-api-offload-pro plugin for me: run the api-offload skill's environment check, install the official ant CLI 2.21.0 if it is missing (verify its SHA-256), walk me through signing in to my Claude Console account, send one tiny Haiku test request to confirm it works, and then give me a short guide on how to use it. Never ask me for an API key.
+```
+
 > This is the **full version**, distributed through its own marketplace (not Anthropic's plugin directory). It
 > installs the official `ant` CLI by itself (SHA-256 verified) and works in claude.ai chat and the mobile app too.
 > A text-only edition for Anthropic's directory is at https://github.com/aqqsz889-spec/qwas-api-offload.
@@ -56,6 +64,14 @@ and asks you to authorize.
 - This is a community plugin, not an official Anthropic product, and it is not reviewed by Anthropic's plugin directory.
 
 ## 中文
+
+## 一键部署：复制、粘贴、完成
+
+添加插件后，新开一个对话，把下面这段话粘贴发送。Claude 会自己完成全部部署：
+
+```text
+请帮我部署 qwas-api-offload-pro 插件：运行 api-offload skill 的环境检查；如果没有 ant，就安装官方 ant 2.21.0 并核对 SHA-256；引导我登录 Claude Console 账户授权；用 Haiku 发一条很短的测试请求确认能用；最后给我一份简短的使用说明。全程不要让我在聊天里发 API Key。
+```
 
 > 这是**完整版**，通过作者自己的插件市场分发，不经过 Anthropic 官方插件目录。它会自动安装官方 `ant`（安装前核对 SHA-256），
 > 在网页聊天和手机 App 里也能用。提交到官方目录的纯文字精简版在 https://github.com/aqqsz889-spec/qwas-api-offload 。
