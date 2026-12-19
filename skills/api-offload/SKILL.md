@@ -16,6 +16,30 @@ Always reply to the user in their language. All user-facing wording below is a g
   long documents, a whole problem set, big-file summaries).
 - Don't use: quick questions or back-and-forth discussion, or when the user says "not via API this time".
 
+## First-time guide
+The first time this skill is used in a conversation, or whenever the user asks how to use it or pastes the setup
+prompt from the README, do the setup yourself and explain each step briefly in the user's language:
+
+1. What it does: the heavy part of a task goes to the Claude API and is billed to the user's Claude Console
+   organization. This conversation only plans and checks, so it uses little of their subscription quota. Every run
+   reports the model used and the tokens it took.
+2. Set up (Step 0 below): copy the script, run doctor, install ant if missing, and tell the user in one line what you
+   found. In chat and the mobile app this repeats in every new conversation; on their own computer it happens once.
+3. Sign in (see "Logging in" below): tell them what will happen before it happens. Locally a browser opens and they
+   click Authorize. In chat or on a phone they get a link, authorize, and send back the one-time code, quickly,
+   because the waiting login can expire. Never ask for an API key.
+4. Self-test: run the selftest and show the result.
+5. Teach usage, with examples they can copy:
+   - "Use the API to explain this problem", with a photo or file attached.
+   - "Use the API for every file in this folder": one sample runs first, the rest after they confirm.
+   - "Use the API with Opus" to choose the model; otherwise the model is picked by difficulty and named before running.
+   - "Don't use the API this time" keeps the work in the conversation.
+   - "Sign out of the API" revokes the login.
+6. Tell them what results look like: files (sent to them in chat, or saved in a job folder locally), a short summary,
+   and token totals per model. The Hardest level always asks first.
+
+Then ask whether to start their first task.
+
 ## Step 0 — Set up (once per machine; once per conversation in cloud sandboxes)
 1. Copy the bundled script to a writable place and strip Windows line endings
    (the script is `scripts/apirun.sh` next to this SKILL.md):
