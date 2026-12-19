@@ -32,10 +32,19 @@ If a result is clearly inadequate it reruns once, one level up.
 **Works on:** Claude Code desktop (Local) and CLI on Windows (Git Bash or WSL) / macOS / Linux, claude.ai chat
 (web & desktop) and the mobile app (cloud sandbox), and Claude Code cloud sessions.
 
+**Model team (v1.1)**
+- Easy tasks (basic concepts, translation, extraction) run on Haiku alone. Medium and hard tasks use a small team:
+  a strong model writes a terse plan (the only call that sees images), a cheap model writes the full text from it,
+  a mid model reviews, and every number is recomputed in code. Fixes are applied once; nothing loops.
+- Thinking depth is set per role (`-e low|medium|high`), the system prompt is cached, and cost is logged per role.
+- Your words switch it: "save money", "quality first", "don't split", "use Opus", "cap API spend at $1 a day".
+- Measured on one hard image problem: Opus alone $0.19; Opus → Haiku → Sonnet team $0.12, and the reviewer caught a
+  physics error the writer had made.
+
 **How it works**
 - `scripts/apirun.sh` detects the platform, installs the matching official `ant` release (SHA-256 verified, no sudo),
   logs in with OAuth (browser on a local machine; link + one-time code in chat/mobile), sends the request
-  (prompt from a file, images/PDFs/code attached), writes the reply to a file, and logs token usage.
+  (prompt from a file, images/PDFs/code attached), writes the reply to a file, and logs tokens and USD per role (optional daily cap `APIRUN_BUDGET_USD`).
 - No API keys are ever pasted into chat.
 - Results are written to files instead of the conversation, so only a small amount of the conversation's own quota is used.
 
@@ -90,6 +99,12 @@ and asks you to authorize.
 
 **适用环境：** Windows（Git Bash 或 WSL）、macOS、Linux 上的 Claude Code 桌面端（Local）和终端；
 claude.ai 网页版、桌面端聊天、手机 App（云端环境）；Claude Code 云端会话。
+
+**模型团队（v1.1）**
+- 简单任务（基础概念、翻译、提取）只用 Haiku。中等和困难任务交给一个小团队：强模型写精简方案（只有它看图片），便宜模型按方案扩写全文，中档模型审查，所有数字再用代码重算。发现问题只修一次，不会无限重试。
+- 每个角色单独设置思考深度（`-e low|medium|high`），系统提示词走缓存，费用按角色记账。
+- 可以直接说：“省钱”“质量优先”“不要拆分”“用 Opus”“每天 API 最多花 1 美元”。
+- 实测一道带图的难题：Opus 单独完成 0.19 美元；Opus → Haiku → Sonnet 团队 0.12 美元，而且审查员抓出了执行官写错的一处物理概念。
 
 **工作原理**
 - `scripts/apirun.sh` 会自动识别系统，安装对应的官方 `ant`（先校验 SHA-256，不需要 sudo）。
