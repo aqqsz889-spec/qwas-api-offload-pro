@@ -1,6 +1,6 @@
 {
   "name": "qwas-api-offload-pro",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Full version: offload heavy generation to the Claude API (billed to your Console account) via the official ant CLI, auto-installed and checksum-verified, auto-choosing Haiku/Sonnet/Opus/Fable by task difficulty. Works in Claude Code, claude.ai chat and mobile.",
   "author": {
     "name": "aqqsz889-spec",
