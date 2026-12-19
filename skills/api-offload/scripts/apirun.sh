@@ -9,21 +9,42 @@
 #   apirun.sh login-start                Remote login step 1: print an authorize URL (no browser here)
 #   apirun.sh login-finish <CODE>        Remote login step 2: submit the code shown after authorizing
 #   apirun.sh logout                     Revoke and delete stored credentials
-#   apirun.sh run -i prompt.md -o result.md [-m model] [-t max_tokens] [-s system.md] [-f file]... [-j job]
+#   apirun.sh run -i prompt.md -o result.md [-m model] [-t max_tokens] [-s system.md] [-f file]... [-j job] [-r role] [-e effort]
+#                                        effort = low|medium|high|max (thinking depth; low = cheapest, no extended thinking)
+#                                        role = solo|planner|executor|reviewer (for per-role cost); system prompt is cached
 #   apirun.sh selftest                   Tiny Haiku request to prove everything works
-#   apirun.sh usage                      Totals from the local usage log
+#   apirun.sh usage [job]                Totals (calls, tokens, USD) per model and role; optional job filter
+#   apirun.sh cost                       Today's spend in USD (checked against APIRUN_BUDGET_USD)
 #
 # Env: APIRUN_ANT (ant path), APIRUN_ANT_VERSION (pin version), APIRUN_ANT_FLAGS (extra ant flags, e.g. --profile x),
-#      APIRUN_HOME (log dir, default ~/.api-offload)
+#      APIRUN_HOME (log dir, default ~/.api-offload), APIRUN_BUDGET_USD (daily spend cap; run refuses with exit 9 once reached)
 #
 # Exit codes: 0 ok | 1 other | 2 not logged in / auth | 3 billing | 4 network | 5 output truncated (result written)
-#             6 bad arguments | 7 login session expired | 8 ant not installed
+#             6 bad arguments | 7 login session expired | 8 ant not installed | 9 daily budget reached
 set -u
 
 DEFAULT_ANT_VERSION="2.21.0"
 REPO="https://github.com/anthropics/anthropic-cli"
 LOGDIR="${APIRUN_HOME:-$HOME/.api-offload}"; mkdir -p "$LOGDIR"
 USAGE_CSV="$LOGDIR/usage.csv"
+# USD per million tokens: input, output (cache read = 0.1x input, cache write = 1.25x input)
+PRICES_PY='P={"opus":(4,20),"sonnet":(2,10),"haiku":(0.1,0.5),"fable":(10,50),"mythos":(10,50)}
+def price(m):
+    for k,v in P.items():
+        if k in m: return v
+    return (4,20)
+def cost(m,i,o,cr=0,cw=0):
+    a,b=price(m); return (i*a+o*b+cr*a*0.1+cw*a*1.25)/1e6
+HDR="time,job,role,model,input_tokens,output_tokens,cache_read,cache_write,usd,stop_reason"
+def load(path):
+    import csv,os
+    if not os.path.exists(path): return []
+    rows=list(csv.DictReader(open(path,encoding="utf-8")))
+    for r in rows:
+        r.setdefault("role","solo"); r.setdefault("cache_read","0"); r.setdefault("cache_write","0")
+        if not r.get("usd"): r["usd"]=str(round(cost(r["model"],int(r["input_tokens"] or 0),int(r["output_tokens"] or 0)),6))
+    return rows
+'
 
 # ---------- platform ----------
 case "$(uname -s)" in
@@ -168,11 +189,19 @@ logout)
 
 run)
   need_ant
-  MODEL="claude-sonnet-5-5"; MAXTOK=4096; IN=""; OUT=""; SYS=""; JOB="job"; FILES=()
-  while getopts "i:o:m:t:s:f:j:" opt; do
+  MODEL="claude-sonnet-5-5"; MAXTOK=4096; IN=""; OUT=""; SYS=""; JOB="job"; ROLE="solo"; EFFORT=""; FILES=()
+  while getopts "i:o:m:t:s:f:j:r:e:" opt; do
     case $opt in i) IN="$OPTARG";; o) OUT="$OPTARG";; m) MODEL="$OPTARG";; t) MAXTOK="$OPTARG";;
-      s) SYS="$OPTARG";; f) FILES+=("$OPTARG");; j) JOB="$OPTARG";; *) exit 6;; esac
+      s) SYS="$OPTARG";; f) FILES+=("$OPTARG");; j) JOB="$OPTARG";; r) ROLE="$OPTARG";; e) EFFORT="$OPTARG";; *) exit 6;; esac
   done
+  if [ -n "${APIRUN_BUDGET_USD:-}" ] && [ ${#PY[@]} -gt 0 ]; then
+    spent=$("${PY[@]}" -c "$PRICES_PY
+import sys,datetime; t=datetime.date.today().isoformat()
+print(round(sum(float(r['usd']) for r in load(sys.argv[1]) if r['time'].startswith(t)),4))" "$(native "$USAGE_CSV")")
+    if "${PY[@]}" -c "import sys; sys.exit(0 if float(sys.argv[1])>=float(sys.argv[2]) else 1)" "$spent" "$APIRUN_BUDGET_USD"; then
+      echo "ERR_BUDGET: today's spend \$$spent has reached APIRUN_BUDGET_USD=\$$APIRUN_BUDGET_USD" >&2; exit 9
+    fi
+  fi
   [ -n "$IN" ] && [ -n "$OUT" ] || { echo "ERR: run needs -i <prompt file> and -o <output file>" >&2; exit 6; }
   [ -f "$IN" ] || { echo "ERR: prompt file not found: $IN" >&2; exit 6; }
   [ -z "$SYS" ] || [ -f "$SYS" ] || { echo "ERR: system file not found: $SYS" >&2; exit 6; }
@@ -181,7 +210,11 @@ run)
   W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
   {
     echo "model: $MODEL"; echo "max_tokens: $MAXTOK"
-    [ -n "$SYS" ] && echo "system: $(yq "@$(native "$SYS")")"
+    [ -n "$EFFORT" ] && echo "output_config: {effort: $EFFORT}"
+    if [ -n "$SYS" ]; then
+      echo "system:"; echo "  - type: text"; echo "    text: $(yq "@file://$(native "$SYS")")"
+      echo "    cache_control: {type: ephemeral}"
+    fi
     echo "messages:"; echo "  - role: user"; echo "    content:"
     for f in ${FILES[@]+"${FILES[@]}"}; do
       [ -f "$f" ] || { echo "ERR: attachment not found: $f" >&2; exit 6; }
@@ -213,19 +246,30 @@ run)
   done
 
   if [ ${#PY[@]} -eq 0 ]; then echo "OK model=$MODEL (no python: usage not recorded) -> $OUT"; exit 0; fi
-  "${PY[@]}" - "$(native "$W/resp.json")" "$(native "$OUT")" "$(native "$USAGE_CSV")" "$JOB" "$MODEL" <<'PY'
+  "${PY[@]}" - "$(native "$W/resp.json")" "$(native "$OUT")" "$(native "$USAGE_CSV")" "$JOB" "$MODEL" "$ROLE" <<PY
+$PRICES_PY
 import json, sys, datetime, os
-resp, out, csvp, job, model = sys.argv[1:6]
+resp, out, csvp, job, model, role = sys.argv[1:7]
 d = json.load(open(resp, encoding="utf-8"))
-text = "\n".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
+text = "\\n".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text")
 open(out, "w", encoding="utf-8").write(text)
 u = d.get("usage") or {}
-i, o, sr, m = u.get("input_tokens", 0), u.get("output_tokens", 0), d.get("stop_reason", ""), d.get("model", model)
+i, o = u.get("input_tokens", 0) or 0, u.get("output_tokens", 0) or 0
+cr, cw = u.get("cache_read_input_tokens", 0) or 0, u.get("cache_creation_input_tokens", 0) or 0
+sr, m = d.get("stop_reason", ""), d.get("model", model)
+th = (u.get("output_tokens_details") or {}).get("thinking_tokens", 0) or 0
+usd = cost(m, i, o, cr, cw)
+rows = load(csvp)
+need_rewrite = os.path.exists(csvp) and open(csvp, encoding="utf-8").readline().strip() != HDR
+if need_rewrite:
+    with open(csvp, "w", encoding="utf-8") as f:
+        f.write(HDR + "\\n")
+        for r in rows: f.write(",".join(str(r.get(k, "")) for k in HDR.split(",")) + "\\n")
 new = not os.path.exists(csvp)
 with open(csvp, "a", encoding="utf-8") as f:
-    if new: f.write("time,job,model,input_tokens,output_tokens,stop_reason\n")
-    f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')},{job},{m},{i},{o},{sr}\n")
-print(f"OK model={m} input_tokens={i} output_tokens={o} stop_reason={sr} -> {out}")
+    if new: f.write(HDR + "\\n")
+    f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')},{job},{role},{m},{i},{o},{cr},{cw},{usd:.6f},{sr}\\n")
+print(f"OK model={m} role={role} input_tokens={i} output_tokens={o} (thinking {th}) cache_read={cr} cache_write={cw} usd={usd:.4f} stop_reason={sr} -> {out}")
 sys.exit(5 if sr == "max_tokens" else 0)
 PY
   ;;
@@ -240,15 +284,31 @@ selftest)
 usage)
   [ -f "$USAGE_CSV" ] || { echo "No usage recorded yet."; exit 0; }
   [ ${#PY[@]} -gt 0 ] || { cat "$USAGE_CSV"; exit 0; }
-  "${PY[@]}" - "$(native "$USAGE_CSV")" <<'PY'
-import csv, sys, collections
-rows = list(csv.DictReader(open(sys.argv[1], encoding="utf-8")))
-agg = collections.defaultdict(lambda: [0, 0, 0])
-for r in rows:
-    a = agg[r["model"]]; a[0] += 1; a[1] += int(r["input_tokens"] or 0); a[2] += int(r["output_tokens"] or 0)
-for m, (n, i, o) in sorted(agg.items()):
-    print(f"{m}: {n} calls, input {i} tokens, output {o} tokens")
-print(f"total {len(rows)} calls (log: {sys.argv[1]})")
+  "${PY[@]}" - "$(native "$USAGE_CSV")" "${1:-}" <<PY
+$PRICES_PY
+import sys, collections
+rows = load(sys.argv[1]); job = sys.argv[2]
+if job: rows = [r for r in rows if r["job"] == job]
+for key, title in (("model", "by model"), ("role", "by role")):
+    agg = collections.defaultdict(lambda: [0, 0, 0, 0.0])
+    for r in rows:
+        a = agg[r[key]]; a[0] += 1; a[1] += int(r["input_tokens"] or 0); a[2] += int(r["output_tokens"] or 0); a[3] += float(r["usd"])
+    print(f"[{title}]")
+    for k, (n, i, o, c) in sorted(agg.items()):
+        print(f"  {k}: {n} calls, input {i}, output {o} tokens, USD {c:.4f}")
+tot = sum(float(r["usd"]) for r in rows)
+print(f"total {len(rows)} calls, USD {tot:.4f}" + (f" (job {job})" if job else ""))
+PY
+  ;;
+
+cost)
+  [ ${#PY[@]} -gt 0 ] || { echo "python needed"; exit 1; }
+  "${PY[@]}" - "$(native "$USAGE_CSV")" <<PY
+$PRICES_PY
+import sys, datetime
+t = datetime.date.today().isoformat()
+c = sum(float(r["usd"]) for r in load(sys.argv[1]) if r["time"].startswith(t))
+print(f"TODAY_USD={c:.4f} BUDGET_USD=${APIRUN_BUDGET_USD:-none}")
 PY
   ;;
 
